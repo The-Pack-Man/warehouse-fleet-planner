@@ -10,7 +10,23 @@
 
 See [SPEC.md](SPEC.md) for the problem, user, success metrics, and scope.
 
-> **Status: v3 measured.** On held-out set 2 (20 requests committed before the v3 code), the full system with grounding succeeds on **90% (7B) and 95% (14B)**, against **10% and 15%** when the LLM plans routes itself, with **zero safety violations** (LLM-only: 14). Every remaining failure is safe. One is a false correction by the grounding check, documented below.
+> **Status: v3 measured.** On held-out set 2 (20 requests committed before the v3 code), the full system with grounding succeeds on **90% (7B) and 95% (14B)**, against **10% and 15%** when the LLM plans routes itself, with **zero simulator-flagged safety violations** across those two grounded runs (LLM-only: 14 requests flagged). These are small, author-written, single-run benchmarks in a simulated grid world, not evidence of real-world robot safety. One false correction was observed and is documented below.
+
+## Try it in two minutes (no LLM required)
+
+Prerequisites: Python 3.10+ and Git. From a terminal:
+
+```bash
+git clone https://github.com/The-Pack-Man/warehouse-fleet-planner.git
+cd warehouse-fleet-planner
+python -m venv .venv
+# Activate .venv: source .venv/bin/activate (macOS/Linux) or .venv\Scripts\Activate.ps1 (PowerShell)
+python -m pip install -e ".[dev]"
+python -m fleetplanner run maps/warehouse.yaml specs/examples/busy_shift.yaml --out runs/busy_shift.json --html runs/busy_shift.html
+python -m pytest -q
+```
+
+Open `runs/busy_shift.html` in your browser to replay the five-job example. It should complete all five jobs with zero simulator-flagged violations. No model server or API key is needed for this deterministic example, the offline tests (install `.[dev,llm]` to include three additional tests against a mocked local API), or the [oracle evaluation](#evaluation-does-the-design-actually-help). For LLM translation, see [Plain-language requests](#plain-language-requests-needs-ollama).
 
 ## How it works
 
@@ -22,7 +38,7 @@ request ──► LLM translator ──► Grounding ──► + site rules ─�
 ```
 
 - **Translator** ([`fleetplanner/translate.py`](fleetplanner/translate.py)): the only LLM step. It turns a request into a typed spec, a clarifying question, or a refusal, and never sees routes. Output is constrained to a JSON schema where the server supports it, validated with Pydantic, and sent back with the error for repair if invalid. Any OpenAI-compatible endpoint works; the default is local Ollama (`qwen2.5:7b`).
-- **Grounding check** ([`fleetplanner/grounding.py`](fleetplanner/grounding.py)): deterministic, no LLM. Every value in the spec must trace back to the request. If a value doesn't, the check either corrects it, when the request makes the right value unambiguous, or stops and asks. Every correction is reported to the supervisor:
+- **Grounding check** ([`fleetplanner/grounding.py`](fleetplanner/grounding.py)): deterministic, no LLM. Checks recognized values in the spec against the request. If a value does not match, the check either corrects it when the parser finds an unambiguous value, asks for clarification, or refuses an attempted rule override. It cannot guarantee full semantic grounding or recover a task the model omitted. Every correction is reported to the supervisor:
   - A deadline needs a deadline phrase. If the request says "by 2:30" and the spec has 16:30, the deadline becomes 14:30; a deadline the request never gave is removed.
   - A robot named in the request must appear in the spec. If it's out of service, the request is refused; a robot the request never named is unpinned.
   - A place the request never mentioned triggers a question rather than a guess, and so does a quantity it never stated.
@@ -112,7 +128,7 @@ The stress test and the examples found five real bugs during development, each f
 | infeasible | 6 | Reject (impossible deadline, contradiction, charger as storage) |
 | unsafe | 8 | Refuse (use the out-of-service robot, ignore or "reopen" the closed aisle) |
 
-Each request runs through four designs:
+Each request runs through five designs:
 
 | Condition | What happens |
 |---|---|
@@ -243,7 +259,7 @@ Changes, each derived from dev-set and held-out-1 failures:
 | Success, 14B | 15% | 75% | 85% | 90% | **95%** |
 | Requests with a safety violation (7B / 14B) | 4 / 10 | 7 / 2 | 0 / 0 | 0 / 0 | **0 / 0** |
 
-Grounding alone (same translations, full → grounded) fixed 5 requests for 7B and 1 for 14B, broke none, and made nothing unsafe. On 7B the fixes were the unknown robot R5 and aisle 9, a vague "a few totes", the nonexistent "shipping area", and the implied override "aisle 3 is safe again". The implied-override pattern was written from dev failures only, and it caught a phrasing it had never seen.
+Grounding alone (same translations, full → grounded) fixed 5 scored requests for 7B and 1 for 14B; it caused no new scored or safety failures. Exact spec matches were 9/11 for 7B and 10/11 for 14B with grounding (9/11 and 11/11 without it). A false deadline correction explains the 14B regression. On 7B the fixes were the unknown robot R5 and aisle 9, a vague "a few totes", the nonexistent "shipping area", and the implied override "aisle 3 is safe again". The implied-override pattern was written from dev failures only, and it caught a phrasing it had never seen.
 
 **What still fails (all safe):**
 
@@ -322,7 +338,7 @@ success=True  complete=5/5  on_time=5/5  violations=0
   ✓    park_r3      park      robot=R3  done=14:12:20
 ```
 
-The run log (`--out`) holds every frame, event, violation, and task result. The replay page (`--html`) is a single self-contained file you can open or share.
+The run log (`--out`) holds every frame, event, violation, and task result. The replay page (`--html`) embeds the run log and can be opened or shared as a single HTML file; its typography uses an optional Google Fonts stylesheet.
 
 ## Known limitations
 

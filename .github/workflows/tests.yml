@@ -12,6 +12,6 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-      - run: pip install -e ".[dev]"
-      # Includes the oracle eval: the whole pipeline must still score 100% with a perfect translator.
+      - run: pip install -e ".[dev,llm]"
+      # Includes the oracle eval and mocked OpenAI-compatible endpoint tests; no model server is required.
       - run: pytest -q

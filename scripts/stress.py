@@ -121,7 +121,10 @@ def main() -> None:
         "duration_s": round(time.monotonic() - t0, 1), "summary": summary,
         "unsafe_seeds": unsafe_seeds, "silent_failure_seeds": silent_seeds,
     }, indent=2))
-    print(f"wrote {path.relative_to(ROOT)}")
+    display_path = path.resolve()
+    if display_path.is_relative_to(ROOT):
+        display_path = display_path.relative_to(ROOT)
+    print(f"wrote {display_path}")
     sys.exit(1 if unsafe_seeds or silent_seeds else 0)
 
 
